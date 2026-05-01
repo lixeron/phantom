@@ -1,0 +1,68 @@
+# Phantom Configuration
+# Copy to ~/.phantom/phantom.toml to override defaults
+
+[general]
+# Log level: debug, info, warn, error
+log_level = "info"
+
+[llm]
+# Provider: "anthropic" or "openai"
+provider = "anthropic"
+api_key = ""
+# Model to use for response generation
+model = "claude-sonnet-4-20250514"
+# Max tokens per response
+max_tokens = 1024
+
+[audio]
+# Enable audio capture on startup
+enabled = false
+# Buffer duration in milliseconds
+buffer_ms = 3000
+# Stride duration in milliseconds
+stride_ms = 1000
+# Transcription engine: "whisper_cpp" or "faster_whisper"
+transcription_engine = "faster_whisper"
+# Whisper model size: "tiny", "base", "small", "medium"
+whisper_model = "base"
+
+[screen]
+# Enable screen capture on startup
+enabled = false
+# Capture interval in seconds
+capture_interval_sec = 5
+# Resize width for captured frames
+resize_width = 1280
+
+[overlay]
+# Overlay opacity (0.0 - 1.0)
+opacity = 0.9
+# Default position
+position_x = 100
+position_y = 100
+width = 400
+height = 600
+
+[hotkeys]
+toggle_listen = "M"
+toggle_vision = "Ctrl+Shift+V"
+next_suggestion = "Ctrl+Shift+Space"
+rephrase = "Ctrl+Shift+R"
+switch_profile = "Ctrl+Shift+P"
+toggle_briefing = "Ctrl+Shift+B"
+panic = "Ctrl+Shift+Escape"
+toggle_overlay = "Ctrl+Shift+H"
+toggle_transcript = "Ctrl+Shift+L"
+
+[ipc]
+# Port for Go <-> Python WebSocket communication
+port = 9723
+host = "127.0.0.1"
+
+[storage]
+# Database path (relative to ~/.phantom/)
+db_path = "phantom.db"
+
+[personality]
+# Active profile name
+active_profile = "default"

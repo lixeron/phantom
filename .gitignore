@@ -1,0 +1,35 @@
+# Binaries
+build/bin/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Go
+vendor/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Python
+ai_service/__pycache__/
+ai_service/**/__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Phantom local data
+.phantom/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db

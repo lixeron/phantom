@@ -1,0 +1,18 @@
+# Phantom AI Service Dependencies
+
+# WebSocket client for IPC with Go engine
+websockets>=12.0
+
+# LLM providers
+anthropic>=0.40.0
+
+# Personality engine
+# sentence-transformers>=3.0.0  # For chat log embedding (Sprint 3)
+# tiktoken>=0.7.0               # Token counting (Sprint 4)
+
+# Context management
+# chromadb>=0.5.0               # Local vector store for briefing (Sprint 5)
+
+# Utilities
+pydantic>=2.0
+tomli>=2.0
