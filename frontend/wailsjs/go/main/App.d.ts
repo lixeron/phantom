@@ -6,3 +6,7 @@ export function Doctor():Promise<Record<string, any>>;
 export function GetProfiles():Promise<Array<string>>;
 
 export function GetStatus():Promise<Record<string, any>>;
+
+export function HideOverlay():Promise<void>;
+
+export function ShowOverlay():Promise<void>;

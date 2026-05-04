@@ -13,3 +13,11 @@ export function GetProfiles() {
 export function GetStatus() {
   return window['go']['main']['App']['GetStatus']();
 }
+
+export function HideOverlay() {
+  return window['go']['main']['App']['HideOverlay']();
+}
+
+export function ShowOverlay() {
+  return window['go']['main']['App']['ShowOverlay']();
+}

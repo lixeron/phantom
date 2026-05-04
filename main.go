@@ -7,6 +7,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
 
 	"phantom/internal/config"
 	"phantom/internal/ipc"
@@ -59,18 +60,27 @@ func main() {
 	// Create the app with dependencies
 	app := NewApp(cfg, db, hub)
 
-	// Start Wails
+	// Start Wails with overlay-appropriate settings
 	if err := wails.Run(&options.App{
-		Title:  "Phantom",
-		Width:  cfg.Overlay.Width,
-		Height: cfg.Overlay.Height,
+		Title:            "Phantom",
+		Width:            cfg.Overlay.Width,
+		Height:           cfg.Overlay.Height,
+		DisableResize:    false,
+		Frameless:        true,
+		StartHidden:      false,
+		AlwaysOnTop:      true,
+		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0},
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0},
-		OnStartup:        app.startup,
-		OnDomReady:        app.domReady,
-		OnShutdown:        app.shutdown,
+		Windows: &windows.Options{
+			WebviewIsTransparent: true,
+			WindowIsTranslucent:  true,
+			BackdropType:         windows.Mica,
+		},
+		OnStartup:  app.startup,
+		OnDomReady: app.domReady,
+		OnShutdown: app.shutdown,
 		Bind: []interface{}{
 			app,
 		},
