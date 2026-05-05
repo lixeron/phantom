@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { GetStatus } from "../wailsjs/go/main/App";
 import { EventsOn } from "../wailsjs/runtime/runtime";
 
@@ -10,6 +10,12 @@ interface PhantomStatus {
   activeProfile: string;
 }
 
+interface TranscriptEntry {
+  speaker: string;
+  text: string;
+  timestamp: number;
+}
+
 function App() {
   const [status, setStatus] = useState<PhantomStatus>({
     aiConnected: false,
@@ -18,23 +24,50 @@ function App() {
     overlayVisible: true,
     activeProfile: "default",
   });
+  const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
   const [isDragging, setIsDragging] = useState(false);
+  const transcriptEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    // Load initial status
     GetStatus().then((s: any) => setStatus(s));
 
-    // Listen for real-time status updates from hotkeys
     EventsOn("statusUpdate", (newStatus: any) => {
       setStatus(newStatus);
     });
+
+    EventsOn("transcript", (data: string) => {
+      try {
+        const entry = JSON.parse(data);
+        setTranscript((prev) => {
+          const updated = [
+            ...prev,
+            {
+              speaker: entry.speaker,
+              text: entry.text,
+              timestamp: entry.timestamp,
+            },
+          ];
+          // Keep last 50 entries
+          return updated.slice(-50);
+        });
+      } catch (e) {
+        console.error("Failed to parse transcript:", e);
+      }
+    });
+
+    EventsOn("panic", () => {
+      setTranscript([]);
+    });
   }, []);
 
-  // Enable window dragging
+  // Auto-scroll transcript
+  useEffect(() => {
+    transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [transcript]);
+
   const handleMouseDown = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest("[data-no-drag]")) return;
     setIsDragging(true);
-    // @ts-ignore - Wails runtime drag
     (window as any).runtime?.WindowStartDrag?.();
   };
 
@@ -46,7 +79,8 @@ function App() {
         background: "rgba(29, 32, 33, 0.85)",
         borderRadius: "12px",
         border: "1px solid rgba(251, 73, 52, 0.3)",
-        fontFamily: "'JetBrains Mono', 'Cascadia Code', 'Fira Code', monospace",
+        fontFamily:
+          "'JetBrains Mono', 'Cascadia Code', 'Fira Code', monospace",
         color: "#ebdbb2",
         display: "flex",
         flexDirection: "column",
@@ -67,7 +101,6 @@ function App() {
           borderBottom: "1px solid rgba(168, 153, 132, 0.2)",
           cursor: "grab",
         }}
-        // @ts-ignore
         onMouseDown={() => (window as any).runtime?.WindowStartDrag?.()}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -86,8 +119,16 @@ function App() {
         </div>
         <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
           <StatusDot active={status.aiConnected} label="AI" />
-          <StatusDot active={status.audioEnabled} label="MIC" color="#fabd2f" />
-          <StatusDot active={status.screenEnabled} label="VIS" color="#83a598" />
+          <StatusDot
+            active={status.audioEnabled}
+            label="MIC"
+            color="#fabd2f"
+          />
+          <StatusDot
+            active={status.screenEnabled}
+            label="VIS"
+            color="#83a598"
+          />
         </div>
       </div>
 
@@ -116,45 +157,94 @@ function App() {
         />
       </div>
 
-      {/* Suggestions Area */}
+      {/* Main Content Area - Split between Suggestions and Transcript */}
       <div
         style={{
           flex: 1,
-          padding: "16px",
           display: "flex",
           flexDirection: "column",
-          gap: "12px",
-          overflowY: "auto",
+          overflow: "hidden",
         }}
       >
+        {/* Suggestions Area */}
         <div
           style={{
-            fontSize: "10px",
-            color: "#665c54",
-            textTransform: "uppercase",
-            letterSpacing: "1px",
+            padding: "12px 16px",
+            borderBottom: "1px solid rgba(168, 153, 132, 0.1)",
           }}
         >
-          Suggestions
+          <div
+            style={{
+              fontSize: "10px",
+              color: "#665c54",
+              textTransform: "uppercase",
+              letterSpacing: "1px",
+              marginBottom: "8px",
+            }}
+          >
+            Suggestions
+          </div>
+          <div
+            style={{
+              padding: "12px",
+              background: "rgba(60, 56, 54, 0.5)",
+              borderRadius: "8px",
+              borderLeft: "3px solid #504945",
+              color: "#928374",
+              fontSize: "13px",
+              lineHeight: "1.5",
+            }}
+          >
+            Waiting for conversation...
+          </div>
         </div>
 
-        {/* Placeholder - will be populated by AI suggestions */}
+        {/* Live Transcript */}
         <div
+          data-no-drag
           style={{
-            padding: "16px",
-            background: "rgba(60, 56, 54, 0.5)",
-            borderRadius: "8px",
-            borderLeft: "3px solid #504945",
-            color: "#928374",
-            fontSize: "13px",
-            lineHeight: "1.5",
+            flex: 1,
+            padding: "12px 16px",
+            overflowY: "auto",
+            display: "flex",
+            flexDirection: "column",
+            gap: "6px",
           }}
         >
-          Waiting for conversation...
-          <br />
-          <span style={{ fontSize: "11px", color: "#665c54" }}>
-            AI suggestions will appear here during calls
-          </span>
+          <div
+            style={{
+              fontSize: "10px",
+              color: "#665c54",
+              textTransform: "uppercase",
+              letterSpacing: "1px",
+              marginBottom: "4px",
+              position: "sticky",
+              top: 0,
+              background: "rgba(29, 32, 33, 0.95)",
+              padding: "4px 0",
+              zIndex: 1,
+            }}
+          >
+            Live Transcript{" "}
+            {transcript.length > 0 && (
+              <span style={{ color: "#504945" }}>({transcript.length})</span>
+            )}
+          </div>
+
+          {transcript.length === 0 ? (
+            <div
+              style={{ color: "#504945", fontSize: "12px", fontStyle: "italic" }}
+            >
+              {status.audioEnabled
+                ? "Listening... speak or play audio"
+                : "Press Ctrl+Shift+M to start listening"}
+            </div>
+          ) : (
+            transcript.map((entry, i) => (
+              <TranscriptLine key={i} entry={entry} />
+            ))
+          )}
+          <div ref={transcriptEndRef} />
         </div>
       </div>
 
@@ -173,7 +263,7 @@ function App() {
         <span>
           {status.aiConnected ? "✓ AI connected" : "✗ AI disconnected"}
         </span>
-        <span>Ctrl+Shift+H to hide • Ctrl+Shift+Q panic</span>
+        <span>Ctrl+Shift+H hide • Ctrl+Shift+Q panic</span>
       </div>
     </div>
   );
@@ -236,6 +326,54 @@ function ModeBadge({
       }}
     >
       {label}
+    </div>
+  );
+}
+
+function TranscriptLine({ entry }: { entry: TranscriptEntry }) {
+  const isUser = entry.speaker === "user";
+  const time = new Date(entry.timestamp * 1000).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        gap: "8px",
+        fontSize: "12px",
+        lineHeight: "1.4",
+        padding: "4px 8px",
+        borderRadius: "4px",
+        background: isUser ? "rgba(184, 187, 38, 0.06)" : "rgba(131, 165, 152, 0.06)",
+      }}
+    >
+      <span
+        style={{
+          color: "#504945",
+          fontSize: "10px",
+          flexShrink: 0,
+          paddingTop: "2px",
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {time}
+      </span>
+      <span
+        style={{
+          color: isUser ? "#b8bb26" : "#83a598",
+          fontWeight: 600,
+          fontSize: "10px",
+          flexShrink: 0,
+          paddingTop: "2px",
+          minWidth: "32px",
+        }}
+      >
+        {isUser ? "YOU" : "THEM"}
+      </span>
+      <span style={{ color: "#ebdbb2" }}>{entry.text}</span>
     </div>
   );
 }

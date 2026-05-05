@@ -57,6 +57,12 @@ func (a *App) startup(ctx context.Context) {
 		log.Printf("[Phantom] AI service status: %s", string(payload))
 	})
 
+	// Handle transcript segments from Python and forward to frontend
+	a.hub.Handle(ipc.MsgTranscriptSegment, func(payload json.RawMessage) {
+		log.Printf("[Phantom] Transcript: %s", string(payload))
+		runtime.EventsEmit(a.ctx, "transcript", string(payload))
+	})
+
 	// Register hotkey handlers
 	a.hotkeyListener.OnHotkey(hotkey.HotkeyPanic, a.handlePanic)
 	a.hotkeyListener.OnHotkey(hotkey.HotkeyToggleOverlay, a.handleToggleOverlay)
@@ -75,7 +81,6 @@ func (a *App) startup(ctx context.Context) {
 func (a *App) domReady(ctx context.Context) {
 	log.Println("[Phantom] Frontend ready")
 
-	// Give the window a moment to fully initialize
 	go func() {
 		time.Sleep(500 * time.Millisecond)
 		a.setupOverlay()
@@ -104,14 +109,36 @@ func (a *App) setupOverlay() {
 func (a *App) shutdown(ctx context.Context) {
 	log.Println("[Phantom] Shutting down")
 	a.hotkeyListener.Stop()
+
+	// Tell Python to stop audio
+	if a.audioEnabled {
+		a.hub.Send(ipc.MsgModeChange, map[string]interface{}{
+			"mode": "audio", "enabled": false,
+		})
+	}
 }
 
 // --- Hotkey handlers ---
 
 func (a *App) handlePanic() {
 	log.Println("[Phantom] PANIC — hiding overlay and stopping all capture")
-	a.audioEnabled = false
-	a.screenEnabled = false
+
+	// Stop audio on Python side
+	if a.audioEnabled {
+		a.audioEnabled = false
+		a.hub.Send(ipc.MsgModeChange, map[string]interface{}{
+			"mode": "audio", "enabled": false,
+		})
+	}
+
+	// Stop screen capture
+	if a.screenEnabled {
+		a.screenEnabled = false
+		a.hub.Send(ipc.MsgModeChange, map[string]interface{}{
+			"mode": "screen", "enabled": false,
+		})
+	}
+
 	a.overlayVisible = false
 	runtime.WindowHide(a.ctx)
 	runtime.EventsEmit(a.ctx, "panic", true)
@@ -135,6 +162,13 @@ func (a *App) handleToggleOverlay() {
 
 func (a *App) handleToggleListen() {
 	a.audioEnabled = !a.audioEnabled
+
+	// Send mode change to Python AI service
+	a.hub.Send(ipc.MsgModeChange, map[string]interface{}{
+		"mode":    "audio",
+		"enabled": a.audioEnabled,
+	})
+
 	if a.audioEnabled {
 		log.Println("[Phantom] Audio listening: ON")
 	} else {
@@ -145,6 +179,12 @@ func (a *App) handleToggleListen() {
 
 func (a *App) handleToggleVision() {
 	a.screenEnabled = !a.screenEnabled
+
+	a.hub.Send(ipc.MsgModeChange, map[string]interface{}{
+		"mode":    "screen",
+		"enabled": a.screenEnabled,
+	})
+
 	if a.screenEnabled {
 		log.Println("[Phantom] Screen vision: ON")
 	} else {
