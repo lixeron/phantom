@@ -3,10 +3,20 @@
 
 export function Doctor():Promise<Record<string, any>>;
 
+export function GetProfileVoiceGuide(arg1:string):Promise<string>;
+
 export function GetProfiles():Promise<Array<string>>;
 
 export function GetStatus():Promise<Record<string, any>>;
 
 export function HideOverlay():Promise<void>;
 
+export function RequestSuggestion(arg1:boolean):Promise<void>;
+
 export function ShowOverlay():Promise<void>;
+
+export function StartInterview():Promise<void>;
+
+export function SubmitInterview(arg1:string,arg2:Record<string, string>):Promise<void>;
+
+export function SwitchProfile(arg1:string):Promise<void>;

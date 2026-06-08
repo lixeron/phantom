@@ -16,6 +16,7 @@ type MessageType string
 const (
 	MsgPing              MessageType = "ping"
 	MsgPong              MessageType = "pong"
+	MsgInitConfig        MessageType = "init.config"
 	MsgTranscriptSegment MessageType = "transcript.segment"
 	MsgScreenFrame       MessageType = "screen.frame"
 	MsgSuggestionRequest MessageType = "suggestion.request"
@@ -25,6 +26,12 @@ const (
 	MsgBriefingLoad      MessageType = "briefing.load"
 	MsgStatus            MessageType = "status"
 	MsgError             MessageType = "error"
+
+	// Interview flow
+	MsgInterviewStart     MessageType = "interview.start"
+	MsgInterviewQuestions MessageType = "interview.questions"
+	MsgInterviewSubmit    MessageType = "interview.submit"
+	MsgInterviewResult    MessageType = "interview.result"
 )
 
 // Message is the envelope for all IPC communication
@@ -48,7 +55,7 @@ type HandlerFunc func(payload json.RawMessage)
 
 var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool {
-		// Accept all localhost connections regardless of origin header
+		// Accept all localhost connections
 		return true
 	},
 }
@@ -132,7 +139,6 @@ func (h *Hub) handleConnection(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.mu.Lock()
-	// Close existing connection if any
 	if h.conn != nil {
 		h.conn.Close()
 	}
@@ -155,7 +161,6 @@ func (h *Hub) handleConnection(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	// Read loop
 	for {
 		_, msgBytes, err := conn.ReadMessage()
 		if err != nil {
@@ -171,7 +176,6 @@ func (h *Hub) handleConnection(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		// Handle ping internally
 		if msg.Type == MsgPing {
 			h.Send(MsgPong, map[string]string{"status": "ok"})
 			continue

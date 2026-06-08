@@ -6,6 +6,10 @@ export function Doctor() {
   return window['go']['main']['App']['Doctor']();
 }
 
+export function GetProfileVoiceGuide(arg1) {
+  return window['go']['main']['App']['GetProfileVoiceGuide'](arg1);
+}
+
 export function GetProfiles() {
   return window['go']['main']['App']['GetProfiles']();
 }
@@ -18,6 +22,22 @@ export function HideOverlay() {
   return window['go']['main']['App']['HideOverlay']();
 }
 
+export function RequestSuggestion(arg1) {
+  return window['go']['main']['App']['RequestSuggestion'](arg1);
+}
+
 export function ShowOverlay() {
   return window['go']['main']['App']['ShowOverlay']();
+}
+
+export function StartInterview() {
+  return window['go']['main']['App']['StartInterview']();
+}
+
+export function SubmitInterview(arg1, arg2) {
+  return window['go']['main']['App']['SubmitInterview'](arg1, arg2);
+}
+
+export function SwitchProfile(arg1) {
+  return window['go']['main']['App']['SwitchProfile'](arg1);
 }

@@ -19,6 +19,9 @@ import websockets
 
 from audio.capture import AudioCapture
 from audio.transcriber import Transcriber
+from llm.client import LLMClient
+from llm.prompt_builder import build_system_prompt, build_user_message
+from personality.engine import PersonalityEngine
 
 logging.basicConfig(
     level=logging.INFO,
@@ -27,7 +30,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("phantom-ai")
 
-# IPC config — must match Go engine's config
+# IPC config
 IPC_HOST = "127.0.0.1"
 IPC_PORT = 9723
 IPC_URL = f"ws://{IPC_HOST}:{IPC_PORT}/ws"
@@ -41,12 +44,15 @@ class PhantomAIService:
         self.running = False
         self.handlers = {
             "ping": self.handle_ping,
+            "init.config": self.handle_init_config,
             "transcript.segment": self.handle_transcript,
             "screen.frame": self.handle_screen_frame,
             "suggestion.request": self.handle_suggestion_request,
             "profile.switch": self.handle_profile_switch,
             "briefing.load": self.handle_briefing_load,
             "mode.change": self.handle_mode_change,
+            "interview.start": self.handle_interview_start,
+            "interview.submit": self.handle_interview_submit,
         }
 
         # Audio pipeline
@@ -55,7 +61,15 @@ class PhantomAIService:
         self._audio_thread = None
         self._audio_enabled = False
 
-        # Conversation transcript buffer
+        # Personality engine
+        self.personality = PersonalityEngine()
+
+        # LLM state
+        self.llm_client: LLMClient | None = None
+        self.active_voice_guide: str = "Respond naturally. No personality profile loaded yet."
+        self.active_briefing: str | None = None
+
+        # Conversation transcript buffer (last 100 segments)
         self.transcript_buffer: list[dict] = []
 
     async def connect(self):
@@ -113,14 +127,10 @@ class PhantomAIService:
         if self.transcriber.load():
             logger.info("Transcription model ready")
         else:
-            logger.error("Failed to load transcription model — transcription will be unavailable")
+            logger.error("Failed to load transcription model")
 
     def _audio_processing_loop(self):
-        """
-        Background thread that pulls audio chunks from the capture queue
-        and runs them through the transcriber.
-        Results are sent back to the main async loop for WebSocket delivery.
-        """
+        """Background thread for audio processing."""
         logger.info("Audio processing thread started")
 
         while self._audio_enabled and self.running:
@@ -129,14 +139,12 @@ class PhantomAIService:
                 continue
 
             source, audio = chunk_data
-
-            # Transcribe
             segments = self.transcriber.transcribe(audio)
 
             if segments:
                 for seg in segments:
                     transcript_entry = {
-                        "speaker": source,  # "system" or "user"
+                        "speaker": source,
                         "text": seg["text"],
                         "start": seg["start"],
                         "end": seg["end"],
@@ -144,14 +152,10 @@ class PhantomAIService:
                         "timestamp": time.time(),
                     }
 
-                    # Add to local buffer
                     self.transcript_buffer.append(transcript_entry)
-
-                    # Keep buffer manageable (last 100 segments)
                     if len(self.transcript_buffer) > 100:
                         self.transcript_buffer = self.transcript_buffer[-100:]
 
-                    # Schedule sending to Go engine
                     if self.ws:
                         asyncio.run_coroutine_threadsafe(
                             self.send("transcript.segment", transcript_entry),
@@ -163,12 +167,9 @@ class PhantomAIService:
     def start_audio(self):
         """Start the audio capture and processing pipeline."""
         if self._audio_enabled:
-            logger.info("Audio already running")
             return
 
         self._audio_enabled = True
-
-        # Start capture (try loopback + mic)
         results = self.audio_capture.start(loopback=True, microphone=True)
         logger.info(f"Audio capture started — loopback: {results['loopback']}, mic: {results['microphone']}")
 
@@ -177,7 +178,6 @@ class PhantomAIService:
             self._audio_enabled = False
             return
 
-        # Start processing thread
         self._audio_thread = threading.Thread(target=self._audio_processing_loop, daemon=True)
         self._audio_thread.start()
 
@@ -190,48 +190,102 @@ class PhantomAIService:
             self._audio_thread = None
         logger.info("Audio pipeline stopped")
 
-    # --- Message handlers ---
+    # --- Message Handlers ---
 
     async def handle_ping(self, payload: dict):
-        """Respond to ping from Go engine."""
         await self.send("pong", {"status": "ok"})
 
+    async def handle_init_config(self, payload: dict):
+        """Initialize LLM client and voice guide from Go's startup config."""
+        provider = payload.get("provider", "anthropic")
+        api_key = payload.get("api_key", "")
+        model = payload.get("model", "claude-sonnet-4-20250514")
+        max_tokens = payload.get("max_tokens", 1024)
+        voice_guide = payload.get("voice_guide", "")
+
+        if voice_guide:
+            self.active_voice_guide = voice_guide
+            logger.info("Voice guide loaded from init config")
+
+        self.llm_client = LLMClient(
+            provider=provider,
+            api_key=api_key,
+            model=model,
+            max_tokens=max_tokens,
+        )
+
+        status = "ready" if self.llm_client.is_ready else "no_api_key"
+        await self.send("status", {"status": status, "llm": status})
+        logger.info(f"LLM initialized: {status}")
+
     async def handle_transcript(self, payload: dict):
-        """Process a transcript segment (from external source if any)."""
         speaker = payload.get("speaker", "unknown")
         text = payload.get("text", "")
         logger.info(f"Transcript [{speaker}]: {text}")
 
     async def handle_screen_frame(self, payload: dict):
-        """Process a screen capture frame."""
         logger.info("Received screen frame")
-        # TODO: Send to vision model for context extraction
 
     async def handle_suggestion_request(self, payload: dict):
-        """Generate response suggestions based on current context."""
-        logger.info("Suggestion requested")
-        # TODO: Build prompt with personality + context, call LLM
+        """Generate LLM suggestions and send back to Go."""
+        rephrase = payload.get("rephrase", False)
 
-        await self.send("suggestion.result", {
-            "suggestions": [
-                {"text": "This is a placeholder suggestion.", "confidence": 0.5},
-            ],
-        })
+        if not self.llm_client or not self.llm_client.is_ready:
+            logger.warning("Suggestion requested but LLM not ready")
+            await self.send("suggestion.result", {
+                "error": "LLM not configured — add api_key to ~/.phantom/phantom.toml",
+                "suggestions": [],
+            })
+            return
+
+        logger.info(f"Generating suggestions (rephrase={rephrase}, transcript_len={len(self.transcript_buffer)})")
+
+        system_prompt = build_system_prompt(self.active_voice_guide)
+        user_message = build_user_message(
+            self.transcript_buffer,
+            briefing=self.active_briefing,
+            rephrase=rephrase,
+        )
+
+        # Run the synchronous LLM call in a thread so we don't block the event loop
+        loop = asyncio.get_event_loop()
+        suggestions = await loop.run_in_executor(
+            None,
+            self.llm_client.generate_suggestions,
+            system_prompt,
+            user_message,
+        )
+
+        if suggestions:
+            logger.info(f"Generated {len(suggestions)} suggestions")
+            await self.send("suggestion.result", {
+                "suggestions": [{"text": s, "index": i} for i, s in enumerate(suggestions)],
+            })
+        else:
+            logger.warning("LLM returned no suggestions")
+            await self.send("suggestion.result", {
+                "error": "No suggestions generated — check LLM API key and model config",
+                "suggestions": [],
+            })
 
     async def handle_profile_switch(self, payload: dict):
-        """Switch the active personality profile."""
         profile_name = payload.get("name", "default")
-        logger.info(f"Switching profile to: {profile_name}")
+        voice_guide = payload.get("voice_guide", "")
+
+        if voice_guide:
+            self.active_voice_guide = voice_guide
+            logger.info(f"Profile switched to '{profile_name}' — voice guide updated")
+        else:
+            logger.warning(f"Profile switch to '{profile_name}' had no voice guide")
 
     async def handle_briefing_load(self, payload: dict):
-        """Load pre-briefing documents/notes."""
-        logger.info("Loading briefing content")
+        content = payload.get("content", "")
+        self.active_briefing = content if content else None
+        logger.info(f"Briefing {'loaded' if self.active_briefing else 'cleared'}")
 
     async def handle_mode_change(self, payload: dict):
-        """Handle mode toggle from Go engine (audio on/off, vision on/off)."""
         mode = payload.get("mode", "")
         enabled = payload.get("enabled", False)
-
         logger.info(f"Mode change: {mode} = {enabled}")
 
         if mode == "audio":
@@ -239,9 +293,33 @@ class PhantomAIService:
                 self.start_audio()
             else:
                 self.stop_audio()
-        elif mode == "screen":
-            # TODO: Sprint 5
-            pass
+
+    async def handle_interview_start(self, payload: dict):
+        """Send interview questions to the frontend."""
+        logger.info("Interview requested — sending questions")
+        questions = self.personality.get_interview_questions()
+        await self.send("interview.questions", {"questions": questions})
+
+    async def handle_interview_submit(self, payload: dict):
+        """Process completed interview answers and generate profile."""
+        profile_name = payload.get("profile_name", "default")
+        answers = payload.get("answers", {})
+
+        logger.info(f"Processing interview for profile '{profile_name}' ({len(answers)} answers)")
+
+        raw_profile = self.personality.analyze_interview(answers)
+        voice_guide = self.personality.generate_voice_guide(profile_name, raw_profile)
+
+        logger.info(f"Generated voice guide for '{profile_name}'")
+
+        # Activate immediately so suggestions use the new profile
+        self.active_voice_guide = voice_guide
+
+        await self.send("interview.result", {
+            "profile_name": profile_name,
+            "voice_guide": voice_guide,
+            "raw_data": json.dumps(raw_profile),
+        })
 
     async def run(self):
         """Start the AI service."""
@@ -250,11 +328,9 @@ class PhantomAIService:
 
         logger.info("Phantom AI Service starting...")
 
-        # Load transcription model in background thread to not block startup
         model_thread = threading.Thread(target=self._load_transcription_model, daemon=True)
         model_thread.start()
 
-        # List available audio devices for debugging
         devices = self.audio_capture.get_devices()
         logger.info(f"Default input device: {devices.get('default_input', 'None')}")
         if devices["loopback_candidates"]:

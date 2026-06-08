@@ -112,7 +112,7 @@ func ApplyOverlayStyles(hwnd uintptr) error {
 	exStyle, _, _ := procGetWindowLongPtr.Call(hwnd, uintptr(GWL_EXSTYLE_UINT))
 
 	// Add overlay styles
-	newStyle := exStyle | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE
+	newStyle := exStyle | WS_EX_TOOLWINDOW | WS_EX_LAYERED
 
 	ret, _, err := procSetWindowLongPtr.Call(hwnd, uintptr(GWL_EXSTYLE_UINT), newStyle)
 	if ret == 0 {

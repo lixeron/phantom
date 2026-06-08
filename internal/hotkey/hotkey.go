@@ -28,8 +28,9 @@ const (
 	VK_H      = 0x48
 	VK_L      = 0x4C
 	VK_M      = 0x4D
-	VK_V      = 0x56
 	VK_Q      = 0x51
+	VK_R      = 0x52
+	VK_V      = 0x56
 
 	// Windows message
 	WM_HOTKEY = 0x0312
@@ -39,12 +40,13 @@ const (
 type HotkeyID int
 
 const (
-	HotkeyPanic            HotkeyID = 1 // Ctrl+Shift+Esc
+	HotkeyPanic            HotkeyID = 1 // Ctrl+Shift+Q
 	HotkeyToggleOverlay    HotkeyID = 2 // Ctrl+Shift+H
-	HotkeyToggleListen     HotkeyID = 3 // Ctrl+Shift+M (using Ctrl+Shift since bare M would block typing)
+	HotkeyToggleListen     HotkeyID = 3 // Ctrl+Shift+M
 	HotkeyToggleVision     HotkeyID = 4 // Ctrl+Shift+V
-	HotkeyNextSuggestion   HotkeyID = 5 // Ctrl+Shift+Space
+	HotkeyNextSuggestion   HotkeyID = 5 // Ctrl+Shift+Space — cycle to next suggestion
 	HotkeyToggleTranscript HotkeyID = 6 // Ctrl+Shift+L
+	HotkeyRephrase         HotkeyID = 7 // Ctrl+Shift+R — regenerate suggestions
 )
 
 // MSG is the Windows MSG struct
@@ -97,6 +99,7 @@ func (l *Listener) Start() error {
 		{HotkeyToggleVision, MOD_CONTROL | MOD_SHIFT, VK_V, "Toggle Vision (Ctrl+Shift+V)"},
 		{HotkeyNextSuggestion, MOD_CONTROL | MOD_SHIFT, VK_SPACE, "Next Suggestion (Ctrl+Shift+Space)"},
 		{HotkeyToggleTranscript, MOD_CONTROL | MOD_SHIFT, VK_L, "Toggle Transcript (Ctrl+Shift+L)"},
+		{HotkeyRephrase, MOD_CONTROL | MOD_SHIFT, VK_R, "Rephrase (Ctrl+Shift+R)"},
 	}
 
 	for _, hk := range hotkeys {
@@ -161,6 +164,7 @@ func FormatHotkeyName(id HotkeyID) string {
 		HotkeyToggleVision:     "Toggle Vision",
 		HotkeyNextSuggestion:   "Next Suggestion",
 		HotkeyToggleTranscript: "Toggle Transcript",
+		HotkeyRephrase:         "Rephrase",
 	}
 	if name, ok := names[id]; ok {
 		return name
